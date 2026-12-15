@@ -1,93 +1,173 @@
-# Backend - Aplicaciones Web
+# Backend del Concesionario - Aplicaciones Web
 
-Proyecto backend desarrollado con **Node.js**, **Express** y **MongoDB** para los talleres de la asignatura *Aplicaciones Web*.
+API REST desarrollada con **Node.js**, **Express 4**, **Mongoose 8**, **MongoDB** y **connect-multiparty** ejecutándose en el puerto **`3600`**.
 
 ---
 
-## 1. Requisitos previos
+## 1. Requisitos previos y replicación de emergencia
 
-Antes de replicar el proyecto en otro equipo, asegúrate de tener instalado:
-
+### Requisitos
 * **Node.js** (v18 o superior) y **npm**
-* **MongoDB** (instancia local activa o URI de conexión a MongoDB Atlas)
+* **MongoDB** activo localmente en `mongodb://localhost:27017`
 
----
-
-## 2. Replicación rápida (si ya tienes el código y `package.json`)
-
-Si recuperas el repositorio o carpeta del proyecto con su archivo `package.json`, solo ejecuta:
-
+### Replicación rápida (desde este repositorio)
 ```bash
-# 1. Entrar al directorio del proyecto
-cd backend
-
-# 2. Reinstalar todas las dependencias registradas
+git clone https://github.com/Andro2k/backend-aplicaciones-web.git
+cd backend-aplicaciones-web
 npm install
-
-# 3. Crear carpeta para archivos subidos (si no se incluyó en el respaldo)
 mkdir -p uploads
-
-# 4. Iniciar el servidor
-node index.js
+npm start
 ```
 
----
-
-## 3. Replicación desde cero (en caso de pérdida total)
-
-Si necesitas reconstruir la estructura base del proyecto desde cero en una terminal nueva:
-
+### Replicación desde cero (Paso 1)
 ```bash
-# 1. Crear el directorio del proyecto y acceder a él
-mkdir -p backend/uploads
-cd backend
-
-# 2. Inicializar el proyecto Node.js (genera package.json)
+mkdir -p backend/uploads && cd backend
 npm init -y
-
-# 3. Instalar las dependencias principales del taller
 npm i express body-parser mongoose connect-multiparty
-
-# 4. (Opcional) Instalar nodemon para reinicio automático en desarrollo
 npm i -D nodemon
 ```
-
-> **Nota sobre advertencias de npm:** Al instalar `connect-multiparty`, la terminal mostrará un aviso `deprecated` y 3 vulnerabilidades reportadas por auditoría. Es comportamiento esperado en este entorno de práctica; **no ejecutes** `npm audit fix --force`.
-
----
-
-## 4. Dependencias utilizadas
-
-| Paquete | Función en el proyecto |
-| :--- | :--- |
-| `express` | Framework web para crear el servidor, rutas y middlewares HTTP. |
-| `body-parser` | Parseo de cuerpos de peticiones entrantes (`JSON` y `x-www-form-urlencoded`). |
-| `mongoose` | ODM para modelar esquemas y conectar con la base de datos MongoDB. |
-| `connect-multiparty` | Middleware para procesar formularios `multipart/form-data` y subida de archivos. |
+> En `package.json`, agrega dentro de `"scripts"`: `"start": "nodemon index.js"`.
 
 ---
 
-## 5. Estructura base recomendada
+## 2. Arquitectura y flujo de una petición
 
 ```text
+Cliente (Postman / Angular)
+   │
+   ▼
+index.js ──────────► Conecta Mongoose a MongoDB (:27017/concesionario) y arranca app.listen(3600)
+   │
+   ▼
+app.js ────────────► Aplica middlewares globales: body-parser (req.body) y cabeceras CORS
+   │
+   ▼
+routes/concesionario.routes.js ──► Asocia Método + URL → Controlador (y multiparty en uploads/)
+   │
+   ▼
+controllers/auto.controller.js ──► Valida datos, gestiona archivos con fs y llama al modelo
+   │
+   ▼
+models/auto.js ────► Esquema Mongoose (marca, modelo, color, anio, precio, imagen) → Colección autos
+```
+
+### Estructura de archivos
+```text
 backend/
-├── controllers/     # Lógica de negocio y respuestas HTTP
-├── models/          # Esquemas y modelos de Mongoose
-├── routes/          # Definición de endpoints de la API
-├── uploads/         # Directorio destino para archivos subidos
-├── app.js           # Configuración de Express y middlewares
-├── index.js         # Conexión a MongoDB y arranque del servidor
-└── package.json     # Manifiesto del proyecto y dependencias
+├── controllers/
+│   └── auto.controller.js       # Lógica de negocio y respuestas HTTP
+├── models/
+│   └── auto.js                  # Esquema y modelo de Mongoose
+├── routes/
+│   └── concesionario.routes.js  # Definición de los 8 endpoints
+├── uploads/                     # Almacenamiento local de imágenes
+├── app.js                       # Configuración de Express, CORS y body-parser
+├── index.js                     # Conexión a MongoDB y arranque en puerto 3600
+└── package.json
 ```
 
 ---
 
-## 6. Comandos de ejecución
+## 3. Guía de construcción del proyecto
 
-```bash
-# Ejecución estándar
-node index.js
+### Paso 2: Definir el modelo (`models/auto.js`)
+```javascript
+const mongoose = require('mongoose');
+const Schema = mongoose.Schema;
 
-# Ejecución en modo desarrollo (si instalaste nodemon)
-npx nodemon index.js
+const AutoSchema = Schema({
+  marca: String,
+  modelo: String,
+  color: String,
+  anio: Number,
+  precio: Number,
+  imagen: String
+});
+
+module.exports = mongoose.model('auto', AutoSchema);
 ```
+
+### Paso 3: Escribir el controlador (`controllers/auto.controller.js`)
+```javascript
+saveAuto: async (req, res) => {
+  const auto = new Auto(req.body);
+  const guardado = await auto.save();
+  return res.status(201).send({ auto: guardado });
+}
+```
+
+### Paso 4: Declarar las rutas (`routes/concesionario.routes.js`)
+```javascript
+router.get('/inicio', ctrl.inicio);
+router.get('/autos', ctrl.getAutos);
+router.post('/guardar-auto', ctrl.saveAuto);
+router.get('/auto/:id', ctrl.getAuto);
+router.put('/auto/:id', ctrl.updateAuto);
+router.delete('/auto/:id', ctrl.deleteAuto);
+router.post('/subir-imagen/:id', multiparty({ uploadDir: './uploads' }), ctrl.uploadImagen);
+router.get('/get-imagen/:imagen', ctrl.getImagen);
+```
+
+### Paso 5: Configurar la aplicación (`app.js`)
+```javascript
+app.use(bodyParser.json());
+app.use((req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  next();
+});
+app.use('/', concesionarioRoutes);
+```
+
+### Paso 6: Conectar a MongoDB y arrancar (`index.js`)
+```javascript
+mongoose.connect('mongodb://localhost:27017/concesionario')
+  .then(() => app.listen(3600))
+  .catch(console.log);
+```
+
+### Paso 7: Probar la API
+Inicia el servidor con `npm start` y envía una petición de prueba en Postman o Thunder Client:
+* **Método:** `POST`
+* **URL:** `http://localhost:3600/guardar-auto`
+* **Body (JSON):**
+```json
+{
+  "marca": "Kia",
+  "modelo": "Rio",
+  "color": "rojo",
+  "anio": 2024,
+  "precio": 18500
+}
+```
+
+---
+
+## 4. Endpoints de la API
+
+| Método | Ruta | Función | Qué hace | Respuesta esperada |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/inicio` | `inicio` | Mensaje de bienvenida | `200 { message }` |
+| `GET` | `/autos` | `getAutos` | Lista todos los autos registrados | `200 { autos }` |
+| `POST` | `/guardar-auto` | `saveAuto` | Crea un nuevo auto (`imagen: null`) | `201 { auto }` |
+| `GET` | `/auto/:id` | `getAuto` | Obtiene un auto por su `_id` | `200` / `404` |
+| `PUT` | `/auto/:id` | `updateAuto` | Actualiza los datos de un auto | `200` / `404` |
+| `DELETE` | `/auto/:id` | `deleteAuto` | Elimina un auto de la colección | `200` / `404` |
+| `POST` | `/subir-imagen/:id` | `uploadImagen` | Sube y vincula la foto de un auto | `200 { auto }` |
+| `GET` | `/get-imagen/:imagen` | `getImagen` | Devuelve el archivo de imagen | Archivo físico |
+
+---
+
+## 5. Correcciones y buenas prácticas por aplicar
+
+- [ ] **Corregir typo en `getAutos`:** Cambiar `autos.lenght` por `autos.length` para que se evalúe correctamente y dispare el estado `404` cuando no existan registros.
+- [ ] **Compatibilidad de rutas en Linux/macOS (`uploadImagen`):** Reemplazar `filePath.split('\\')` (exclusivo de Windows) por el módulo nativo `path`:
+  ```javascript
+  const path = require('path');
+  const fileName = path.basename(filePath);
+  const fileExt = path.extname(filePath).toLowerCase(); // Ej: '.png', '.jpg'
+  ```
+- [ ] **Códigos de estado HTTP en manejo de imágenes:**
+  * Devolver `400` (Bad Request) cuando no se envíe archivo o la extensión no sea válida (en lugar de `200`).
+  * Devolver `404` (Not Found) en `getImagen` si el archivo solicitado no existe en `uploads/`.
+- [ ] **Limpieza de código:** Eliminar la doble importación del modelo (`const auto` y `var Auto` apuntan al mismo archivo) y borrar `hola.js` si no se utiliza.
+- [ ] **Variables de entorno:** Extraer el puerto (`3600`) y la URI (`mongodb://localhost:27017/concesionario`) a variables de entorno (`process.env.PORT`, `process.env.MONGO_URI`).
